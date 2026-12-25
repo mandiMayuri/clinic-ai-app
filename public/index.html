@@ -1,0 +1,110 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="UTF-8">
+<title>Clinic AI App</title>
+<style>
+body{font-family:Arial;background:#eef6ff;margin:0;padding:20px}
+.card{background:white;padding:18px;margin:15px auto;max-width:800px;border-radius:12px}
+input,select,textarea,button{padding:10px;margin:5px;border-radius:8px;border:1px solid #ccc}
+button{background:#1677ff;color:white;border:0;cursor:pointer}
+button:disabled{background:#aaa}
+.slot{background:#e8f3ff;color:#111}
+</style>
+</head>
+<body>
+<h1 style="text-align:center">Clinic Appointment + AI Assistant</h1>
+
+<div class="card">
+<h2>Signup / Login</h2>
+<input id="uname" placeholder="Name">
+<input id="email" placeholder="Email">
+<input id="password" type="password" placeholder="Password">
+<button onclick="signup()">Signup</button>
+<button onclick="login()">Login</button>
+<p id="userMsg"></p>
+</div>
+
+<div class="card">
+<h2>Book Appointment</h2>
+<select id="doctor"></select>
+<input id="date" type="date">
+<button onclick="loadSlots()">See Slots</button>
+<div id="slots"></div>
+<textarea id="symptoms" placeholder="Symptoms / notes" rows="3" style="width:90%"></textarea>
+<p id="bookMsg"></p>
+</div>
+
+<div class="card">
+<h2>My Appointments</h2>
+<button onclick="loadMine()">Refresh</button>
+<div id="mine"></div>
+</div>
+
+<div class="card">
+<h2>AI Assistant</h2>
+<input id="question" placeholder="Ask: clinic timing? fees? cancel?" style="width:65%">
+<button onclick="ask()">Ask</button>
+<p id="answer"></p>
+</div>
+
+<div class="card">
+<h2>Staff Queue</h2>
+<button onclick="loadStaff()">See Questions Passed to Staff</button>
+<div id="staff"></div>
+</div>
+
+<script>
+let user=JSON.parse(localStorage.getItem('user')||'null');
+const $=id=>document.getElementById(id);
+if(user) $('userMsg').textContent='Logged in as '+user.name;
+
+async function post(url,data){
+ const r=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)});
+ return {ok:r.ok,data:await r.json()};
+}
+async function signup(){
+ const r=await post('/api/signup',{name:$('uname').value,email:$('email').value,password:$('password').value});
+ if(r.ok){user=r.data;localStorage.setItem('user',JSON.stringify(user));
+ $('userMsg').textContent='Welcome '+user.name;}else $('userMsg').textContent=r.data.error;
+}
+async function login(){
+ const r=await post('/api/login',{email:$('email').value,password:$('password').value});
+ if(r.ok){user=r.data;localStorage.setItem('user',JSON.stringify(user));
+ $('userMsg').textContent='Welcome '+user.name;loadMine();}else $('userMsg').textContent=r.data.error;
+}
+async function loadDoctors(){
+ const docs=await (await fetch('/api/doctors')).json();
+ $('doctor').innerHTML=docs.map(d=>`<option value="${d.id}">${d.name} - ${d.speciality} - Rs.${d.fee}</option>`).join('');
+}
+async function loadSlots(){
+ if(!$('date').value){alert('Select date');return;}
+ const s=await (await fetch(`/api/slots?doctorId=${$('doctor').value}&date=${$('date').value}`)).json();
+ $('slots').innerHTML=s.map(x=>`<button class="slot" ${x.available?'':'disabled'} onclick="book('${x.time}')">${x.time}${x.available?'':' Booked'}</button>`).join('');
+}
+async function book(time){
+ if(!user){alert('Login first');return;}
+ const r=await post('/api/book',{userId:user.id,doctorId:$('doctor').value,date:$('date').value,time:time,notes:$('symptoms').value});
+ $('bookMsg').textContent=r.ok?r.data.message:r.data.error;
+ loadSlots();loadMine();
+}
+async function loadMine(){
+ if(!user)return;
+ const a=await (await fetch('/api/my-appointments?userId='+user.id)).json();
+ $('mine').innerHTML=a.map(x=>`<p>${x.date} ${x.time} - ${x.doctor} (${x.status}) ${x.status=='booked'?`<button onclick="cancelAppt(${x.id})">Cancel</button>`:''}<br><small>${x.summary}</small></p>`).join('')||'No appointments';
+}
+async function cancelAppt(id){
+ await post('/api/cancel',{id:id,userId:user.id});loadMine();loadSlots();
+}
+async function ask(){
+ const r=await post('/api/assistant',{userId:user?user.id:null,question:$('question').value});
+ $('answer').textContent=r.data.answer;
+}
+async function loadStaff(){
+ const q=await (await fetch('/api/staff/questions')).json();
+ $('staff').innerHTML=q.map(x=>`<p>#${x.id} ${x.question} - ${x.status}</p>`).join('')||'No staff questions';
+}
+loadDoctors();
+</script>
+</body>
+</html>
